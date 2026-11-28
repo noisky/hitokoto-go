@@ -1,0 +1,29 @@
+services:
+  hitokoto-go:
+    image: hitokoto-go-runtime:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: hitokoto-go
+    restart: unless-stopped
+    stop_grace_period: 15s
+    environment:
+      - TZ=Asia/Shanghai
+    ports:
+      - "8080:8080"
+    volumes:
+      # 挂载本机交叉编译并上传的 Linux 静态二进制产物（容器启动时自动授予可执行权限）
+      - ./bin/hitokoto-go:/app/server
+      # 挂载本地磁盘缓存持久化目录（L2 缓存）
+      - ./data:/app/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "100m"
+        max-file: "5"
