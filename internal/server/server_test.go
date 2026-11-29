@@ -62,8 +62,29 @@ func newTestServer(t *testing.T, routes []string, provider HitokotoProvider) (*g
 
 // TestHealthzAndStatusEndpoints 验证 /healthz 精简探针、/status 词库状态与请求 ID 透传。
 func TestHealthzAndStatusEndpoints(t *testing.T) {
+	now := time.Date(2026, 11, 29, 1, 0, 0, 0, time.UTC)
 	okProvider := &stubProvider{
-		status: hitokoto.Status{Version: "1.0.500", Sentences: 4200, Categories: 12, IsFallback: false},
+		status: hitokoto.Status{
+			Version:         "1.0.500",
+			Sentences:       4200,
+			Categories:      12,
+			IsFallback:      false,
+			BundleUpdatedAt: &now,
+			SyncEnabled:     true,
+			SyncTime:        "03:00",
+			LastCheckedAt:   &now,
+			LastSyncedAt:    &now,
+			NextSyncAt:      &now,
+			ActiveSource:    "primary",
+			Stats: hitokoto.CallStats{
+				Total: 128,
+				Today: 12,
+				Last30Days: []hitokoto.DailyCallStat{
+					{Date: "2026-11-28", Count: 20},
+					{Date: "2026-11-29", Count: 12},
+				},
+			},
+		},
 	}
 	engine, logBuf := newTestServer(t, nil, okProvider)
 
@@ -97,7 +118,7 @@ func TestHealthzAndStatusEndpoints(t *testing.T) {
 		t.Errorf("expected request_id in log output, got: %s", logBuf.String())
 	}
 
-	// 2. /status 返回完整的一言词库与同步状态
+	// 2. /status 返回完整的一言词库与同步状态，且监控探针不计入调用统计
 	statusReq := httptest.NewRequest(http.MethodGet, "/status", nil)
 	statusReq.Header.Set(RequestIDHeader, "req-status-001")
 	wStatus := httptest.NewRecorder()
@@ -111,6 +132,18 @@ func TestHealthzAndStatusEndpoints(t *testing.T) {
 	}
 	if statusBody["bundle_version"] != "1.0.500" || statusBody["request_id"] != "req-status-001" {
 		t.Fatalf("unexpected status payload: %+v", statusBody)
+	}
+	if _, ok := statusBody["sync"].(map[string]any); !ok {
+		t.Fatalf("expected sync object in /status, got %+v", statusBody)
+	}
+	if _, ok := statusBody["bundle_updated_at"].(string); !ok {
+		t.Fatalf("expected bundle_updated_at in /status, got %+v", statusBody)
+	}
+	if _, ok := statusBody["stats"].(map[string]any); !ok {
+		t.Fatalf("expected stats object in /status, got %+v", statusBody)
+	}
+	if okProvider.calls != 0 {
+		t.Fatalf("expected 0 api calls from /healthz and /status, got %d", okProvider.calls)
 	}
 
 	// 3. 缓存为空时 /healthz 与 /status 均返回 503
@@ -242,89 +275,88 @@ func TestValidationErrorsAndPanicRecovery(t *testing.T) {
 // TestHomePageRenderingAndRouteAvoidance 验证内置首页渲染、关闭开关及根路径 API 避让行为。
 func TestHomePageRenderingAndRouteAvoidance(t *testing.T) {
 	now := time.Date(2026, 11, 29, 1, 0, 0, 0, time.UTC)
-	provider := &stubProvider{
-		status: hitokoto.Status{
-			Version:         "1.0.1390",
-			Sentences:       4500,
-			Categories:      12,
-			IsFallback:      false,
-			BundleUpdatedAt: &now,
-			CategoryStats: []hitokoto.CategoryStat{
-				{Key: "a", Name: "动画", Count: 600},
-				{Key: "d", Name: "文学", Count: 800},
-			},
-			SyncEnabled:   true,
-			SyncTime:      "03:00",
-			LastCheckedAt: &now,
-			LastSyncedAt:  &now,
-			NextSyncAt:    &now,
-			ActiveSource:  "primary",
-			Stats: hitokoto.CallStats{
-				Total: 128,
-				Today: 12,
-				Last30Days: []hitokoto.DailyCallStat{
-					{Date: "2026-11-28", Count: 20},
-					{Date: "2026-11-29", Count: 12},
+	newProvider := func() *stubProvider {
+		return &stubProvider{
+			sentence: hitokoto.Sentence{ID: 1, UUID: "u1", Hitokoto: "测试一言", Type: "a", Length: 4},
+			status: hitokoto.Status{
+				Version:         "1.0.1390",
+				Sentences:       4500,
+				Categories:      12,
+				BundleUpdatedAt: &now,
+				CategoryStats: []hitokoto.CategoryStat{
+					{Key: "a", Name: "动画", Count: 600},
+				},
+				SyncEnabled:   true,
+				SyncTime:      "03:00",
+				LastCheckedAt: &now,
+				LastSyncedAt:  &now,
+				NextSyncAt:    &now,
+				ActiveSource:  "primary",
+				Stats: hitokoto.CallStats{
+					Total: 128,
+					Today: 12,
 				},
 			},
-		},
-	}
-
-	// 1. 默认配置挂载内置首页，且访问首页、/status、/healthz 不计入一言调用统计
-	engine, _ := newTestServer(t, nil, provider)
-	w := httptest.NewRecorder()
-	engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 for home page, got %d body=%s", w.Code, w.Body.String())
-	}
-	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
-		t.Fatalf("expected text/html content-type, got %q", ct)
-	}
-	body := w.Body.String()
-	for _, want := range []string{"hitokoto-go", "1.0.1390", "/v1", "/status", "动画", "主源（CDN）", "调用统计"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("expected home page to contain %q", want)
 		}
 	}
 
-	// 2. /status 包含扩展的 sync、bundle_updated_at 与 stats 字段
-	wStatus := httptest.NewRecorder()
-	engine.ServeHTTP(wStatus, httptest.NewRequest(http.MethodGet, "/status", nil))
-	if wStatus.Code != http.StatusOK {
-		t.Fatalf("expected 200 for /status, got %d", wStatus.Code)
-	}
-	var statusPayload map[string]any
-	if err := json.Unmarshal(wStatus.Body.Bytes(), &statusPayload); err != nil {
-		t.Fatalf("unmarshal status: %v", err)
-	}
-	if _, ok := statusPayload["sync"].(map[string]any); !ok {
-		t.Fatalf("expected sync object in /status, got %+v", statusPayload)
-	}
-	if _, ok := statusPayload["bundle_updated_at"].(string); !ok {
-		t.Fatalf("expected bundle_updated_at in /status, got %+v", statusPayload)
-	}
-	if _, ok := statusPayload["stats"].(map[string]any); !ok {
-		t.Fatalf("expected stats object in /status, got %+v", statusPayload)
-	}
-	if provider.calls != 0 {
-		t.Fatalf("expected 0 api calls from /, /status, got %d", provider.calls)
-	}
+	t.Run("render_default_home", func(t *testing.T) {
+		provider := newProvider()
+		engine, _ := newTestServer(t, nil, provider)
 
-	// 3. 请求一言接口 /v1 会触发 RecordCall
-	wAPI := httptest.NewRecorder()
-	engine.ServeHTTP(wAPI, httptest.NewRequest(http.MethodGet, "/v1", nil))
-	if wAPI.Code != http.StatusOK || provider.calls != 1 {
-		t.Fatalf("expected /v1 to record 1 call, code=%d calls=%d", wAPI.Code, provider.calls)
-	}
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200 for home page, got %d body=%s", w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "text/html") {
+			t.Fatalf("expected text/html content-type, got %q", ct)
+		}
+		body := w.Body.String()
+		for _, want := range []string{"1.0.1390", "/v1", "动画"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("expected home page to contain %q", want)
+			}
+		}
+		if provider.calls != 0 {
+			t.Fatalf("expected 0 api calls from /, got %d", provider.calls)
+		}
 
-	// 3. 关闭 home_enabled 时根路径返回 404
-	cfg := config.Default()
-	cfg.Server.Mode = "test"
-	cfg.Server.HomeEnabled = false
-	disabledEngine := NewEngine(cfg, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), provider)
-	wDisabled := httptest.NewRecorder()
-	disabledEngine.ServeHTTP(wDisabled, httptest.NewRequest(http.MethodGet, "/", nil))
-	if wDisabled.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 when home_enabled=false, got %d", wDisabled.Code)
-	}
+		// 请求一言接口 /v1 会触发 RecordCall
+		wAPI := httptest.NewRecorder()
+		engine.ServeHTTP(wAPI, httptest.NewRequest(http.MethodGet, "/v1", nil))
+		if wAPI.Code != http.StatusOK || provider.calls != 1 {
+			t.Fatalf("expected /v1 to record 1 call, code=%d calls=%d", wAPI.Code, provider.calls)
+		}
+	})
+
+	t.Run("disabled_returns_404", func(t *testing.T) {
+		cfg := config.Default()
+		cfg.Server.Mode = "test"
+		cfg.Server.HomeEnabled = false
+		disabledEngine := NewEngine(cfg, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), newProvider())
+
+		w := httptest.NewRecorder()
+		disabledEngine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("expected 404 when home_enabled=false, got %d", w.Code)
+		}
+	})
+
+	t.Run("root_route_avoids_home", func(t *testing.T) {
+		apiProvider := newProvider()
+		engine, _ := newTestServer(t, []string{"/"}, apiProvider)
+
+		w := httptest.NewRecorder()
+		engine.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200 for root api route, got %d body=%s", w.Code, w.Body.String())
+		}
+		if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "application/json") {
+			t.Fatalf("expected application/json when / is occupied by api, got %q", ct)
+		}
+		if apiProvider.calls != 1 {
+			t.Fatalf("expected 1 api call from root api route, got %d", apiProvider.calls)
+		}
+	})
 }

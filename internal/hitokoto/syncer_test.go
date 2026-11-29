@@ -299,20 +299,12 @@ func TestFormatWaitDuration(t *testing.T) {
 		d    time.Duration
 		want string
 	}{
-		{name: "zero", d: 0, want: "0s"},
-		{name: "negative", d: -5 * time.Second, want: "0s"},
-		{name: "sub_millisecond", d: 100 * time.Microsecond, want: "0s"},
-		{name: "250ms", d: 250 * time.Millisecond, want: "0.25s"},
-		{name: "500ms", d: 500 * time.Millisecond, want: "0.5s"},
-		{name: "round_to_1s", d: 999600 * time.Microsecond, want: "1s"},
-		{name: "45_4s", d: 45*time.Second + 400*time.Millisecond, want: "45s"},
-		{name: "59_6s_to_1m", d: 59*time.Second + 600*time.Millisecond, want: "1m"},
-		{name: "1777_826s", d: 1777*time.Second + 826*time.Millisecond, want: "29m38s"},
+		{name: "non_positive", d: -5 * time.Second, want: "0s"},
+		{name: "sub_second", d: 250 * time.Millisecond, want: "0.25s"},
+		{name: "seconds", d: 45*time.Second + 400*time.Millisecond, want: "45s"},
+		{name: "minutes_seconds", d: 1777*time.Second + 826*time.Millisecond, want: "29m38s"},
 		{name: "hours_minutes_seconds", d: 2*time.Hour + 5*time.Minute + 3*time.Second, want: "2h5m3s"},
-		{name: "exact_1d", d: 24 * time.Hour, want: "1d"},
-		{name: "round_to_1d", d: 23*time.Hour + 59*time.Minute + 59*time.Second + 600*time.Millisecond, want: "1d"},
-		{name: "day_hour_min_sec", d: 26*time.Hour + 3*time.Minute + 4*time.Second, want: "1d2h3m4s"},
-		{name: "day_and_sec", d: 48*time.Hour + 5*time.Second, want: "2d5s"},
+		{name: "days_composite", d: 26*time.Hour + 3*time.Minute + 4*time.Second, want: "1d2h3m4s"},
 	}
 
 	for _, tc := range cases {

@@ -5,7 +5,7 @@
 # 应用基础信息
 app:
   name: "hitokoto-go"          # 服务名称（写入日志与 /healthz 响应）
-  version: "1.0.0"             # 服务版本号
+  version: "1.0.1"             # 服务版本号
 
 # HTTP 服务与路由配置
 server:

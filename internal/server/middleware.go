@@ -96,13 +96,11 @@ func accessLogMiddleware(log *slog.Logger) gin.HandlerFunc {
 		}
 
 		attrs := []slog.Attr{
-			slog.String("component", "http"),
 			slog.String("method", c.Request.Method),
 			slog.String("path", path),
 			slog.Int("status", status),
 			slog.Float64("duration_ms", float64(latency.Microseconds())/1000.0),
 			slog.String("client_ip", c.ClientIP()),
-			slog.Int("bytes_out", max(c.Writer.Size(), 0)),
 		}
 		if query != "" {
 			attrs = append(attrs, slog.String("query", query))

@@ -102,7 +102,7 @@ func (s *Syncer) Start(ctx context.Context) {
 		}
 	} else {
 		s.log.Warn("hitokoto local disk cache unavailable, attempting initial sync",
-			slog.String("reason", err.Error()),
+			slog.String("error", err.Error()),
 		)
 		initCtx, cancel := context.WithTimeout(ctx, s.startupSyncTimeout)
 		_, syncErr := s.SyncOnce(initCtx)

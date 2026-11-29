@@ -37,7 +37,7 @@ func run(configPath string) error {
 	}
 
 	// 2. 初始化结构化链路日志
-	log, closeLog, err := server.NewLogger(cfg.Log, cfg.App)
+	log, closeLog, err := server.NewLogger(cfg.Log)
 	if err != nil {
 		return fmt.Errorf("init logger: %w", err)
 	}

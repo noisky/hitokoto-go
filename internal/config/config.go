@@ -93,7 +93,7 @@ func Default() *Config {
 	return &Config{
 		App: AppConfig{
 			Name:    "hitokoto-go",
-			Version: "1.0.0",
+			Version: "1.0.1",
 		},
 		Server: ServerConfig{
 			Host:              "0.0.0.0",

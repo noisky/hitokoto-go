@@ -24,7 +24,6 @@ func TestNewLoggerJSONDurationFormat(t *testing.T) {
 			Output:   "file",
 			FilePath: logPath,
 		},
-		config.AppConfig{Name: "hitokoto-go"},
 	)
 	if err != nil {
 		t.Fatalf("NewLogger failed: %v", err)
@@ -49,13 +48,18 @@ func TestNewLoggerJSONDurationFormat(t *testing.T) {
 		t.Fatalf("unmarshal log json failed: %v (raw=%s)", err, string(raw))
 	}
 
+	if got, ok := entry["time"].(string); !ok {
+		t.Fatalf("expected time string, got %T (%v)", entry["time"], entry["time"])
+	} else if parsed, err := time.Parse(logTimeFormat, got); err != nil || parsed.Format(logTimeFormat) != got {
+		t.Fatalf("expected millisecond time format %q, got %q (err=%v)", logTimeFormat, got, err)
+	}
 	if got, ok := entry["timeout"].(string); !ok || got != "10s" {
 		t.Fatalf("expected timeout=\"10s\", got %T (%v)", entry["timeout"], entry["timeout"])
 	}
 	if got, ok := entry["code"].(float64); !ok || got != 200 {
 		t.Fatalf("expected code=200, got %T (%v)", entry["code"], entry["code"])
 	}
-	if got, ok := entry["service"].(string); !ok || got != "hitokoto-go" {
-		t.Fatalf("expected service=\"hitokoto-go\", got %T (%v)", entry["service"], entry["service"])
+	if _, exists := entry["service"]; exists {
+		t.Fatalf("expected service field to be omitted, got %v", entry["service"])
 	}
 }

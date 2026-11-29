@@ -80,7 +80,7 @@ func (h *ContextHandler) WithGroup(name string) slog.Handler {
 }
 
 // NewLogger 初始化结构化日志器并返回关闭函数。
-func NewLogger(cfg config.LogConfig, appCfg config.AppConfig) (*slog.Logger, func() error, error) {
+func NewLogger(cfg config.LogConfig) (*slog.Logger, func() error, error) {
 	writer, cleanup, err := buildLogWriter(cfg)
 	if err != nil {
 		return nil, nil, err
@@ -99,9 +99,7 @@ func NewLogger(cfg config.LogConfig, appCfg config.AppConfig) (*slog.Logger, fun
 		baseHandler = slog.NewTextHandler(writer, opts)
 	}
 
-	log := slog.New(NewContextHandler(baseHandler)).With(
-		slog.String("service", appCfg.Name),
-	)
+	log := slog.New(NewContextHandler(baseHandler))
 	slog.SetDefault(log)
 	return log, cleanup, nil
 }
@@ -152,10 +150,16 @@ func parseLogLevel(level string) slog.Level {
 	}
 }
 
-// formatLogAttr 将日志中的时间间隔属性格式化为可读字符串。
+const logTimeFormat = "2006-01-02T15:04:05.000Z07:00"
+
+// formatLogAttr 将日志中的时间与时间间隔属性格式化为可读字符串。
 func formatLogAttr(_ []string, a slog.Attr) slog.Attr {
-	if a.Value.Kind() == slog.KindDuration {
+	switch a.Value.Kind() {
+	case slog.KindTime:
+		return slog.String(a.Key, a.Value.Time().Format(logTimeFormat))
+	case slog.KindDuration:
 		return slog.String(a.Key, a.Value.Duration().String())
+	default:
+		return a
 	}
-	return a
 }
