@@ -17,6 +17,7 @@
 config.yaml
 
 # IDE
+.openidea/
 .idea/
 .vscode/
 .DS_Store
